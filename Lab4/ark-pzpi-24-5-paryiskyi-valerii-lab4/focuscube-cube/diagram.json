@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "author": "Valerii Paryiskyi",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-mpu6050", "id": "imu", "top": -140, "left": 10, "attrs": {} },
+    { "type": "wokwi-pushbutton", "id": "touch", "top": 140, "left": -180, "attrs": { "color": "blue", "label": "Touch" } },
+    { "type": "wokwi-rgb-led", "id": "rgb", "top": -70, "left": 200, "attrs": { "common": "cathode" } },
+    { "type": "wokwi-buzzer", "id": "bz", "top": 60, "left": 230, "attrs": { "volume": "0.1" } }
+  ],
+  "connections": [
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ],
+    [ "imu:VCC", "esp:3V3", "red", [] ],
+    [ "imu:GND", "esp:GND.1", "black", [] ],
+    [ "imu:SDA", "esp:D21", "green", [] ],
+    [ "imu:SCL", "esp:D22", "blue", [] ],
+    [ "touch:1.l", "esp:D4", "orange", [] ],
+    [ "touch:2.r", "esp:GND.2", "black", [] ],
+    [ "rgb:R", "esp:D25", "red", [] ],
+    [ "rgb:G", "esp:D26", "green", [] ],
+    [ "rgb:B", "esp:D27", "blue", [] ],
+    [ "rgb:COM", "esp:GND.1", "black", [] ],
+    [ "bz:2", "esp:D18", "purple", [] ],
+    [ "bz:1", "esp:GND.1", "black", [] ]
+  ],
+  "serialMonitor": { "display": "always", "newline": "lf" },
+  "dependencies": {}
+}
