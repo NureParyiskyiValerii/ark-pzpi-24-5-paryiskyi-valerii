@@ -1,0 +1,89 @@
+# Production-style deployment of FocusCube on one computer (Vision & Scope 4.3):
+# Nginx with TLS in front of the API, PostgreSQL, Cloudflare Tunnel for the cube in Wokwi
+# and, with the "llm" profile, a local Ollama server. Start it with deploy/deploy.sh.
+name: focuscube
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: focuscube
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run deploy/deploy.sh to generate deploy/.env.prod}
+      POSTGRES_DB: focuscube
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U focuscube"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # No published port: the database is reachable only from the API container.
+
+  api:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://focuscube:${POSTGRES_PASSWORD}@db:5432/focuscube
+      JWT_SECRET: ${JWT_SECRET:?run deploy/deploy.sh to generate deploy/.env.prod}
+      ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-60}
+      BACKUP_DIR: /app/backups
+      SECRETS_DIR: /app/secrets
+      TLS_DIR: /app/certs
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+    # Two worker processes; the real client address comes from Nginx in X-Forwarded-For.
+    command: >-
+      sh -c "alembic upgrade head &&
+      uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
+      --proxy-headers --forwarded-allow-ips='*'"
+    volumes:
+      - backups:/app/backups
+      - secrets:/app/secrets
+      - ./deploy/certs:/app/certs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    depends_on:
+      db:
+        condition: service_healthy
+    # No published port: clients go through Nginx.
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    command: ["sh", "/etc/nginx/start.sh"]
+    volumes:
+      - ./deploy/nginx/focuscube.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/nginx/start.sh:/etc/nginx/start.sh:ro
+      - ./deploy/certs:/etc/nginx/certs:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    # Quick tunnel: a random https://*.trycloudflare.com address that leads to Nginx.
+    # The origin certificate is our own (mkcert or self-signed), hence --no-tls-verify inside the host.
+    command: tunnel --no-autoupdate --url https://nginx:443 --no-tls-verify
+    depends_on:
+      - nginx
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    profiles: ["llm"]
+    volumes:
+      - ollama:/root/.ollama
+
+volumes:
+  pgdata:
+  backups:
+  secrets:
+  ollama:
